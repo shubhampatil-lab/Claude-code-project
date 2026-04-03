@@ -1,0 +1,612 @@
+openapi: 3.0.3
+info:
+  title: BookShelf API
+  version: 1.0.0
+  description: |
+    Personal library management API. Catalog books, organize collections,
+    discover relationships between authors and their works, and gain insights
+    into reading patterns.
+
+    ## Response Envelope
+
+    All successful responses wrap data in `{ "data": ... }`.
+    Paginated responses add `{ "meta": { page, per_page, total_items, total_pages } }`.
+
+    ## Error Format
+
+    All errors return `{ "error": { "code": "...", "message": "...", "details": [...] } }`.
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+tags:
+  - name: Authors
+    description: Manage authors in your library
+
+paths:
+  /api/authors:
+    get:
+      operationId: listAuthors
+      tags: [Authors]
+      summary: List authors
+      description: |
+        Paginated list of authors. Each author includes `book_count`.
+        Supports sorting by last_name, first_name, created_at, or book_count.
+        Supports case-insensitive partial search on first_name and last_name.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [last_name, first_name, created_at, book_count]
+            default: last_name
+        - $ref: '#/components/parameters/SortOrder'
+        - name: search
+          in: query
+          description: Case-insensitive partial match on first_name and last_name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated list of authors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuthorWithCount'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+              example:
+                data:
+                  - id: 1
+                    first_name: Gabriel
+                    last_name: García Márquez
+                    bio: Colombian novelist, Nobel Prize winner 1982
+                    birth_year: 1927
+                    death_year: 2014
+                    website: null
+                    created_at: "2026-04-03T09:00:00.000Z"
+                    updated_at: "2026-04-03T09:00:00.000Z"
+                    book_count: 3
+                meta:
+                  page: 1
+                  per_page: 20
+                  total_items: 12
+                  total_pages: 1
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+    post:
+      operationId: createAuthor
+      tags: [Authors]
+      summary: Create a new author
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAuthorRequest'
+            example:
+              first_name: Gabriel
+              last_name: García Márquez
+              bio: Colombian novelist, Nobel Prize winner 1982
+              birth_year: 1927
+              death_year: 2014
+              website: https://example.com
+      responses:
+        '201':
+          description: Author created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuthorWithCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/authors/{id}:
+    get:
+      operationId: getAuthor
+      tags: [Authors]
+      summary: Get author by ID
+      description: |
+        Returns a single author with `book_count` and `recent_books`
+        (last 5 books ordered by date_added descending).
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      responses:
+        '200':
+          description: Author details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuthorDetail'
+              example:
+                data:
+                  id: 1
+                  first_name: Gabriel
+                  last_name: García Márquez
+                  bio: Colombian novelist, Nobel Prize winner 1982
+                  birth_year: 1927
+                  death_year: 2014
+                  website: null
+                  created_at: "2026-04-03T09:00:00.000Z"
+                  updated_at: "2026-04-03T09:00:00.000Z"
+                  book_count: 3
+                  recent_books:
+                    - id: 1
+                      title: One Hundred Years of Solitude
+                      isbn: "9780060883287"
+                      author_id: 1
+                      published_year: 1967
+                      genre: Fiction
+                      description: The multi-generational story of the Buendía family
+                      page_count: 417
+                      language: es
+                      rating: 4.5
+                      read_status: read
+                      date_added: "2026-04-03T09:00:00.000Z"
+                      created_at: "2026-04-03T09:00:00.000Z"
+                      updated_at: "2026-04-03T09:00:00.000Z"
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+    put:
+      operationId: updateAuthor
+      tags: [Authors]
+      summary: Update an author
+      description: |
+        Partial updates supported — only provided fields are updated.
+        If both birth_year and death_year are provided, death_year must be ≥ birth_year.
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAuthorRequest'
+            example:
+              bio: Updated biography text
+              website: https://newsite.com
+      responses:
+        '200':
+          description: Author updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuthorWithCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+    delete:
+      operationId: deleteAuthor
+      tags: [Authors]
+      summary: Delete an author
+      description: |
+        Fails with 409 if the author has associated books.
+        Client must reassign or delete books first.
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+      responses:
+        '204':
+          description: Author deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Author has associated books
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: DEPENDENCY_EXISTS
+                  message: "Cannot delete author: 5 books are associated with this author"
+
+  /api/authors/{id}/books:
+    get:
+      operationId: listAuthorBooks
+      tags: [Authors]
+      summary: List books by author
+      description: Paginated list of books belonging to this author.
+      parameters:
+        - $ref: '#/components/parameters/AuthorId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PerPage'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [title, published_year, date_added, rating, page_count]
+            default: date_added
+        - $ref: '#/components/parameters/SortOrder'
+      responses:
+        '200':
+          description: Paginated list of books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Book'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  parameters:
+    AuthorId:
+      name: id
+      in: path
+      required: true
+      description: Author ID
+      schema:
+        type: integer
+        minimum: 1
+
+    Page:
+      name: page
+      in: query
+      description: Page number
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    PerPage:
+      name: per_page
+      in: query
+      description: Items per page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    SortOrder:
+      name: sort_order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+
+  schemas:
+    Author:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        bio:
+          type: string
+          maxLength: 2000
+          nullable: true
+        birth_year:
+          type: integer
+          nullable: true
+          description: Must be ≤ current year
+        death_year:
+          type: integer
+          nullable: true
+          description: Must be ≥ birth_year when both are present
+        website:
+          type: string
+          format: uri
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+        - id
+        - first_name
+        - last_name
+        - created_at
+        - updated_at
+
+    AuthorWithCount:
+      allOf:
+        - $ref: '#/components/schemas/Author'
+        - type: object
+          properties:
+            book_count:
+              type: integer
+              description: Number of books by this author
+          required:
+            - book_count
+
+    AuthorDetail:
+      allOf:
+        - $ref: '#/components/schemas/AuthorWithCount'
+        - type: object
+          properties:
+            recent_books:
+              type: array
+              items:
+                $ref: '#/components/schemas/Book'
+              maxItems: 5
+              description: Last 5 books ordered by date_added descending
+          required:
+            - recent_books
+
+    Book:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        isbn:
+          type: string
+          pattern: '^\d{13}$'
+          nullable: true
+          description: Valid ISBN-13 with check digit
+        author_id:
+          type: integer
+        published_year:
+          type: integer
+          minimum: 1000
+          nullable: true
+        genre:
+          type: string
+          enum:
+            - Fiction
+            - Non-Fiction
+            - Science Fiction
+            - Fantasy
+            - Mystery
+            - Thriller
+            - Romance
+            - Horror
+            - Biography
+            - History
+            - Science
+            - Philosophy
+            - Self-Help
+            - Business
+            - Technology
+            - Poetry
+            - Children
+            - Young Adult
+            - Graphic Novel
+            - Other
+        description:
+          type: string
+          maxLength: 5000
+          nullable: true
+        page_count:
+          type: integer
+          minimum: 1
+          nullable: true
+        language:
+          type: string
+          default: en
+          description: ISO 639-1 code
+        rating:
+          type: number
+          minimum: 0
+          maximum: 5
+          multipleOf: 0.5
+          nullable: true
+          description: "0.0–5.0 in 0.5 increments"
+        read_status:
+          type: string
+          enum: [unread, reading, read]
+          default: unread
+        date_added:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+
+    CreateAuthorRequest:
+      type: object
+      properties:
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        bio:
+          type: string
+          maxLength: 2000
+          nullable: true
+        birth_year:
+          type: integer
+          nullable: true
+          description: Must be ≤ current year
+        death_year:
+          type: integer
+          nullable: true
+          description: Must be ≥ birth_year when both are present
+        website:
+          type: string
+          format: uri
+          nullable: true
+      required:
+        - first_name
+        - last_name
+
+    UpdateAuthorRequest:
+      type: object
+      description: All fields optional. Only provided fields are updated.
+      properties:
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        bio:
+          type: string
+          maxLength: 2000
+          nullable: true
+        birth_year:
+          type: integer
+          nullable: true
+        death_year:
+          type: integer
+          nullable: true
+        website:
+          type: string
+          format: uri
+          nullable: true
+
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+      required:
+        - page
+        - per_page
+        - total_items
+        - total_pages
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              enum:
+                - NOT_FOUND
+                - CONFLICT
+                - DEPENDENCY_EXISTS
+                - BAD_REQUEST
+                - INTERNAL_ERROR
+            message:
+              type: string
+          required:
+            - code
+            - message
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR]
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+                required:
+                  - field
+                  - message
+          required:
+            - code
+            - message
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: NOT_FOUND
+              message: Author with id 999 not found
+
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationErrorResponse'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Validation failed
+              details:
+                - field: first_name
+                  message: First name is required
+
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: BAD_REQUEST
+              message: Content-Type must be application/json
