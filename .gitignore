@@ -1,0 +1,5 @@
+.mcp.json
+node_modules/
+bookshelf/data/*.db
+bookshelf/data/*.db-shm
+bookshelf/data/*.db-wal
